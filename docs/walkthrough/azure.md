@@ -3,8 +3,9 @@
 This page describes the `azure` target of the Databricks bundle: what it deploys,
 what it reads, how GitHub Actions signs in, what is checked offline, and what only
 a workspace can prove. It also gives the command that turns a run into a short
-record. The job has not been run on Azure yet; the first run is recorded
-separately. Nothing below reports a result.
+record. The job ran on an Azure Databricks workspace in Switzerland North on
+2026-10-02, once and then a second time against the loaded tables; both runs are
+recorded in [docs/runs/azure_2026-10-02.md](../runs/azure_2026-10-02.md).
 
 ## 1. The target and the job
 
@@ -12,7 +13,7 @@ separately. Nothing below reports a result.
 and the `ch-load` job are unchanged, so the Free Edition path still works as
 before. The `azure` target takes the workspace URL from the `DATABRICKS_HOST`
 environment variable, set at deploy time and never committed, and deploys one job,
-`ch-load-azure`, on serverless compute (no cluster is declared). Its four tasks:
+`ch-load-azure`, on serverless compute (no cluster is declared). Its six tasks:
 
 1. `bronze_entsoe` writes the ENTSO-E hourly load to a Bronze table.
 2. `bronze_swissgrid` writes the Swissgrid quarter-hour energy series to a Bronze
@@ -21,6 +22,13 @@ environment variable, set at deploy time and never committed, and deploys one jo
    prints the hourly differences and the `COMPARE` line.
 4. `reconcile` runs after `silver` and checks the daily totals against the
    published daily figures; it prints the `DAY` and `RECONCILE` lines.
+5. `gold` runs after `reconcile` and builds the Gold marts
+   (`notebooks/gold_marts.py`).
+6. `run_history` runs last, once all five tasks are done, failed or not
+   (`run_if: ALL_DONE`), and records the run in the ledger table `pipeline_runs`.
+
+The run of 2026-10-02 predates the `gold` and `run_history` tasks and ran the
+first four.
 
 Tables are Unity Catalog managed tables in a catalog of the workspace, in the
 schema `swiss_grid`. No storage account and no Terraform are involved.
@@ -90,7 +98,25 @@ workflow run (`workflow_dispatch`), never on a tag push. One dispatch input,
 - the package install in the notebooks;
 - the row counts of a real run on Azure (48 and 384 in Bronze, 96 in Silver).
 
-Until a run is recorded, these five points are open.
+The run of 2026-10-02 settles most of them. Its record shows:
+
+- serverless compute in Switzerland North running Spark 4.2.0; every notebook
+  started and printed its `RUN` line;
+- the Bronze tasks read their files from the Volume and wrote 48 and 384 rows,
+  the counts of the offline fixture;
+- `silver` passed both gates (`GATE: PASS checks=6`), merged 48 hourly rows per
+  source (96 in Silver) and printed
+  `COMPARE days=2 hours=48 daily_max_abs_pct=2.47 tol=3 PASS`;
+- `reconcile` printed three `RECONCILE` lines with `preliminary=2`, each `PASS`;
+- the second run skipped both files by batch id and merged `inserted=0 updated=0`
+  for both sources: a re-run on Azure changes nothing.
+
+What it does not prove:
+
+- the `gold` and `run_history` tasks, which joined the job after that run;
+- the serverless environment version, which the output does not hold
+  (`environment_version=not recorded`);
+- a run on live sources or on the job schedule, which is paused on this target.
 
 ## 6. Run it and record it
 
@@ -109,8 +135,9 @@ none of its `print` output, so each notebook ends by returning the report lines 
 printed; `run1.txt` therefore holds, under each `Task <name>:` header, the `RUN`, row
 count, `GATE`, `merged`, `HOURLY`, `COMPARE`, `DAY` and `RECONCILE` lines, and the
 renderer reads that format.
-The record is `docs/runs/azure_<YYYY-MM-DD>.md`; it is added in a separate change
-after a run exists, together with a sentence in the README.
+The record of the run of 2026-10-02 was rendered this way:
+[docs/runs/azure_2026-10-02.md](../runs/azure_2026-10-02.md). The README links it
+in its Azure section.
 
 ## 7. Teardown
 

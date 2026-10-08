@@ -1,14 +1,22 @@
 """Docs coherence: the README and docs/ must agree with the files and the bundle in the repo.
 
-Offline, no Spark, no network; standard library and pytest only. Five checks:
+Offline, no Spark, no network; standard library and pytest only (PyYAML is used for
+databricks.yml when it imports, a small text reader is the fallback). Seven checks:
 
 - links: every backticked repo path in README.md and docs/**/*.md exists in the file set;
 - notebook_run: a sentence saying a notebook "has not been run" must name a notebook that the
   recorded runs (docs/runs/*.md and the README run sections) do not record as run;
 - task_keys: every task key of databricks.yml appears in docs/walkthrough/deploy.md and in the
   README section "Release and deploy";
-- milestones: the README milestone table has nine rows, M followed by 1 to 9 in order, each
-  with a PR reference and an existing docs page;
+- milestones: the README milestone table has ten rows, M followed by 1 to 10 in order, each
+  with a PR reference and an existing docs page; the row M10 is the release row and its PR
+  column is #14;
+- walkthrough-not-run: a walkthrough page docs/walkthrough/<stem>.md must not say that
+  something "has not been run" or is "not run yet" when a run record docs/runs/<stem>_*.md
+  exists;
+- silver-sources: in every job of databricks.yml (top-level and per target) each source the
+  silver_ch_load.py task needs (its `sources` base parameter, else the widget default of
+  notebooks/silver_ch_load.py) has a bronze task in the same job;
 - fixture_name: the removed sample fixture name is not mentioned anywhere in the docs.
 
 Script form (no pytest needed):
@@ -50,6 +58,14 @@ NOT_RUN = re.compile(
     r"\b(?:not|never)\s+(?:yet\s+)?been\s+run\b|\bha(?:s|ve)\s+(?:not|never)\s+(?:yet\s+)?run\b",
     re.IGNORECASE,
 )
+WALKTHROUGH_NOT_RUN = re.compile(
+    r"\bha(?:s|ve)\s+not\s+been\s+run\b|\bnot\s+been\s+run\b|\bnot\s+run\s+yet\b",
+    re.IGNORECASE,
+)
+SILVER_NOTEBOOK = "./notebooks/silver_ch_load.py"
+SILVER_REL = "notebooks/silver_ch_load.py"
+RELEASE_ROW = "M10"
+RELEASE_PR = "14"
 MILESTONES_BEGIN = "<!-- milestones:begin -->"
 MILESTONES_END = "<!-- milestones:end -->"
 FENCE = re.compile(r"^\s*(```|~~~)")
@@ -398,15 +414,17 @@ def check_milestones(docs: dict[str, str], files: set[str]) -> list[Failure]:
     data = [(no, cells(ln)) for no, ln in rows[1:] if not re.fullmatch(r"[|\s:-]+", ln.strip())]
     failures: list[Failure] = []
     names = [re.sub(r"[*_`\s]", "", c[0]).upper() if c else "" for _, c in data]
-    wanted = [f"M{i}" for i in range(1, 10)]
+    wanted = [f"M{i}" for i in range(1, 11)]
     if names != wanted:
         found = ",".join(names) or "none"
-        failures += fail(rows[0][0], f"rows must be M followed by 1 to 9 in order, found {found}")
+        failures += fail(rows[0][0], f"rows must be M followed by 1 to 10 in order, found {found}")
     for (no, row), name in zip(data, names):
         if len(row) <= max(pr_col, doc_col):
             failures += fail(no, f"{name}: row has too few columns")
             continue
         pr = row[pr_col]
+        if name == RELEASE_ROW and re.findall(r"#(\d+)", pr) != [RELEASE_PR]:
+            failures += fail(no, f"{name}: the release row's PR column must be #{RELEASE_PR}: {pr!r}")
         sha = re.search(r"(?<![0-9A-Za-z])[0-9a-f]{7}(?![0-9A-Za-z])", pr)
         if not (re.search(r"#\d+", pr) or sha):
             failures += fail(no, f"{name}: PR column holds no #<number> or 7-hex commit: {pr!r}")
@@ -416,6 +434,179 @@ def check_milestones(docs: dict[str, str], files: set[str]) -> list[Failure]:
         for page in pages:
             if page not in files:
                 failures += fail(no, f"{name}: docs page {page} does not exist")
+    return failures
+
+
+# --------------------------------------------------------------------------- (f) walkthrough
+
+
+def check_walkthrough_not_run(docs: dict[str, str], files: set[str]) -> list[Failure]:
+    failures = []
+    for rel, text in docs.items():
+        m = re.fullmatch(r"docs/walkthrough/([^/]+)\.md", rel)
+        if not m:
+            continue
+        records = sorted(
+            f for f in files
+            if f.startswith(f"docs/runs/{m.group(1)}_") and f.endswith(".md")
+            and "/" not in f[len("docs/runs/"):]
+        )  # fmt: skip
+        if not records:
+            continue
+        lines = text.splitlines()
+        for no, line, fenced in prose_lines(text):
+            if fenced:
+                continue
+            nxt = lines[no] if no < len(lines) and not FENCE.match(lines[no]) else ""
+            joined = line + " " + nxt.strip()
+            hit = WALKTHROUGH_NOT_RUN.search(joined)
+            if hit and hit.start() < len(line):
+                failures.append(
+                    Failure(
+                        "walkthrough-not-run",
+                        rel,
+                        no,
+                        f"says it has not been run, but a run is recorded in {records[0]}",
+                    )
+                )
+    return failures
+
+
+# --------------------------------------------------------------------------- (g) silver sources
+
+
+def jobs_with_yaml(yml_text: str) -> list[tuple[str, list[dict]]]:
+    import yaml
+
+    data = yaml.safe_load(yml_text) or {}
+    scopes = [data.get("resources") or {}]
+    scopes += [(t or {}).get("resources") or {} for t in (data.get("targets") or {}).values()]
+    out = []
+    for scope in scopes:
+        for key, job in (scope.get("jobs") or {}).items():
+            job = job or {}
+            tasks = []
+            for task in job.get("tasks") or []:
+                nb = task.get("notebook_task") or {}
+                params = nb.get("base_parameters") or {}
+                src = params.get("sources")
+                tasks.append({"key": str(task.get("task_key")),
+                              "path": str(nb.get("notebook_path") or ""),
+                              "sources": None if src is None else str(src)})  # fmt: skip
+            out.append((str(job.get("name") or key), tasks))
+    return out
+
+
+def indent_of(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def jobs_with_text(yml_text: str) -> list[tuple[str, list[dict]]]:
+    """Fallback reader for the layouts this repo uses: `jobs:` > job key > `tasks:` > `- task_key:`."""
+    lines = yml_text.splitlines()
+    out = []
+    for i, line in enumerate(lines):
+        if line.strip() != "jobs:":
+            continue
+        base = indent_of(line)
+        j = i + 1
+        job_indent = None
+        job_lines: list[tuple[str, list[str]]] = []
+        while j < len(lines):
+            cur = lines[j]
+            if not cur.strip() or cur.lstrip().startswith("#"):
+                j += 1
+                continue
+            ind = indent_of(cur)
+            if ind <= base:
+                break
+            if job_indent is None:
+                job_indent = ind
+            if ind == job_indent and cur.strip().endswith(":"):
+                job_lines.append((cur.strip()[:-1], []))
+            elif job_lines:
+                job_lines[-1][1].append(cur)
+            j += 1
+        for key, body in job_lines:
+            name = key
+            for ln in body:
+                m = re.match(r"\s*name:\s*[\"']?([\w.-]+)", ln)
+                if m:
+                    name = m.group(1)
+                    break
+            tasks: list[dict] = []
+            task_indent = None
+            chunk: list[str] = []
+            chunks = []
+            for ln in body:
+                m = re.match(r"(\s*)-\s+\{?task_key:", ln)
+                if m and (task_indent is None or len(m.group(1)) == task_indent) and (
+                    task_indent is not None or any(b.strip() == "tasks:" for b in body)
+                ):
+                    task_indent = len(m.group(1))
+                    chunk = [ln]
+                    chunks.append(chunk)
+                elif chunks:
+                    chunk.append(ln)
+            for chunk in chunks:
+                blob = "\n".join(chunk)
+                key_m = re.search(r"task_key:\s*[\"']?([\w-]+)", blob)
+                path_m = re.search(r"notebook_path:\s*[\"']?([^\s,}\"']+)", blob)
+                src_m = re.search(r"\bsources:\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s,}]+))", blob)
+                src = None
+                if src_m:
+                    src = next(g for g in src_m.groups() if g is not None)
+                tasks.append({"key": key_m.group(1) if key_m else "?",
+                              "path": path_m.group(1) if path_m else "",
+                              "sources": src})  # fmt: skip
+            out.append((name, tasks))
+    return out
+
+
+def jobs_of(yml_text: str, use_yaml: bool = True) -> list[tuple[str, list[dict]]]:
+    if use_yaml:
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            use_yaml = False
+    return jobs_with_yaml(yml_text) if use_yaml else jobs_with_text(yml_text)
+
+
+def sources_default(notebook_text: str | None) -> str | None:
+    if notebook_text is None:
+        return None
+    m = re.search(r"widgets\.text\(\s*[\"']sources[\"']\s*,\s*[\"']([^\"']*)[\"']", notebook_text)
+    return m.group(1) if m else None
+
+
+def check_silver_sources(
+    yml_text: str | None, notebook_text: str | None, use_yaml: bool = True
+) -> list[Failure]:
+    if yml_text is None:
+        return []
+    failures = []
+    default = sources_default(notebook_text)
+    for job, tasks in jobs_of(yml_text, use_yaml):
+        for task in tasks:
+            if task["path"] != SILVER_NOTEBOOK:
+                continue
+            raw = task["sources"] if task["sources"] is not None else default
+            if raw is None:
+                failures.append(
+                    Failure("silver-sources", "databricks.yml", 1,
+                            f"job {job}: task {task['key']} sets no `sources` and the widget "
+                            f"default in {SILVER_REL} cannot be read")  # fmt: skip
+                )
+                continue
+            for source in [x.strip() for x in raw.split(",") if x.strip()]:
+                if not any(
+                    t is not task and source in t["path"] for t in tasks
+                ):
+                    failures.append(
+                        Failure("silver-sources", "databricks.yml", 1,
+                                f"job {job}: task {task['key']} needs source {source} "
+                                f"but the job has no bronze task for it")  # fmt: skip
+                    )
     return failures
 
 
@@ -441,15 +632,23 @@ def run_checks(root: Path = DEFAULT_ROOT) -> list[Failure]:
     yml = None
     if "databricks.yml" in files:
         yml = (root / "databricks.yml").read_text(encoding="utf-8")
-    return check_all(docs, files, yml)
+    silver = (root / SILVER_REL).read_text(encoding="utf-8") if SILVER_REL in files else None
+    return check_all(docs, files, yml, silver)
 
 
-def check_all(docs: dict[str, str], files: set[str], yml_text: str | None) -> list[Failure]:
+def check_all(
+    docs: dict[str, str],
+    files: set[str],
+    yml_text: str | None,
+    silver_text: str | None = None,
+) -> list[Failure]:
     found = (
         check_links(docs, files)
         + check_notebook_run(docs, files)
         + check_task_keys(docs, yml_text)
         + check_milestones(docs, files)
+        + check_walkthrough_not_run(docs, files)
+        + check_silver_sources(yml_text, silver_text)
         + check_fixture_name(docs)
     )
     return sorted(found, key=lambda f: (f.file, f.line, f.check, f.message))
@@ -489,8 +688,8 @@ GOOD_FILES = {
 GOOD_YML = "tasks:\n  - task_key: silver\n  - task_key: reconcile\n"
 GOOD_TABLE = "\n".join(
     [MILESTONES_BEGIN, "| M | What | PR | Docs page |", "|---|---|---|---|"]
-    + [f"| M{i} | x | {'#%d' % i if i > 1 else 'abc1234'} | `docs/walkthrough/a.md` |"
-       for i in range(1, 10)]
+    + [f"| M{i} | x | {'#%d' % (i + 4 if i == 10 else i) if i > 1 else 'abc1234'} "
+       f"| `docs/walkthrough/a.md` |" for i in range(1, 11)]
     + [MILESTONES_END]
 )  # fmt: skip
 GOOD_README = (
@@ -570,10 +769,112 @@ def test_unit_removed_fixture_name_fails():
     assert [f.check for f in found] == ["fixture_name"]
 
 
+SILVER_NB = 'dbutils.widgets.text("sources", "entsoe,swissgrid", "Sources")\n'
+TWO_BRONZE_YML = """resources:
+  jobs:
+    j:
+      name: two
+      tasks:
+        - task_key: b1
+          notebook_task: {notebook_path: ./notebooks/bronze_entsoe_ch_load.py}
+        - task_key: b2
+          notebook_task:
+            notebook_path: ./notebooks/bronze_swissgrid_energy.py
+        - task_key: silver
+          depends_on:
+            - task_key: b1
+          notebook_task: {notebook_path: ./notebooks/silver_ch_load.py}
+"""
+ONE_BRONZE_YML = TWO_BRONZE_YML.replace("""        - task_key: b2
+          notebook_task:
+            notebook_path: ./notebooks/bronze_swissgrid_energy.py
+""", "")
+PARAM_YML = ONE_BRONZE_YML.replace(
+    "{notebook_path: ./notebooks/silver_ch_load.py}",
+    "{notebook_path: ./notebooks/silver_ch_load.py, base_parameters: {sources: entsoe}}",
+)
+
+
+def _silver_modes(yml: str):
+    modes = [False] + ([True] if _has_yaml() else [])
+    return [check_silver_sources(yml, SILVER_NB, use_yaml=m) for m in modes]
+
+
+def _has_yaml() -> bool:
+    try:
+        import yaml  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def test_unit_silver_sources_good_case_passes():
+    for found in _silver_modes(TWO_BRONZE_YML) + _silver_modes(PARAM_YML):
+        assert found == []
+
+
+def test_unit_planted_silver_task_without_bronze_fails():
+    for found in _silver_modes(ONE_BRONZE_YML):
+        assert [(f.check, f.file) for f in found] == [("silver-sources", "databricks.yml")]
+        assert "silver" in found[0].message and "swissgrid" in found[0].message
+    found = check_all(GOOD_DOCS, GOOD_FILES, ONE_BRONZE_YML, SILVER_NB)
+    assert [f.check for f in found if f.check == "silver-sources"] == ["silver-sources"]
+
+
+def test_unit_silver_sources_reads_every_target():
+    yml = "targets:\n  t:\n    resources:\n" + "\n".join(
+        "    " + ln if ln.strip() else ln for ln in ONE_BRONZE_YML.splitlines()[1:]
+    )
+    for mode in [False] + ([True] if _has_yaml() else []):
+        assert len(check_silver_sources(yml, SILVER_NB, use_yaml=mode)) == 1
+
+
+WALK_FILES = GOOD_FILES | {"docs/walkthrough/azure.md", "docs/runs/azure_2026-10-02.md"}
+WALK_DOCS = {**GOOD_DOCS, "docs/runs/azure_2026-10-02.md": "# Run\n\nDone.\n"}
+
+
+def test_unit_planted_not_run_sentence_next_to_run_record_fails():
+    text = "# Azure\n\nIntro.\nThe job has not been run on Azure yet.\n"
+    docs = {**WALK_DOCS, "docs/walkthrough/azure.md": text}
+    found = check_all(docs, WALK_FILES, GOOD_YML)
+    assert [(f.check, f.file, f.line) for f in found] == [
+        ("walkthrough-not-run", "docs/walkthrough/azure.md", 4)
+    ]
+    wrapped = {**docs, "docs/walkthrough/azure.md": "# A\n\nIt has not\nbeen run.\n"}
+    found = check_all(wrapped, WALK_FILES, GOOD_YML)
+    assert [(f.check, f.line) for f in found] == [("walkthrough-not-run", 3)]
+
+
+def test_unit_not_run_sentence_without_run_record_passes():
+    text = "# Gold\n\nThe job is not run yet.\n"
+    docs = {**WALK_DOCS, "docs/walkthrough/gold.md": text}
+    files = WALK_FILES | {"docs/walkthrough/gold.md"}
+    assert check_all(docs, files, GOOD_YML) == []
+
+
+def test_unit_run_record_with_recorded_wording_passes():
+    text = "# Azure\n\nThe job ran on Azure; see docs/runs.\n"
+    docs = {**WALK_DOCS, "docs/walkthrough/azure.md": text}
+    assert check_all(docs, WALK_FILES, GOOD_YML) == []
+
+
+def test_unit_missing_release_row_fails():
+    no_m10 = "\n".join(
+        ln for ln in GOOD_README.splitlines() if not ln.startswith("| M10 ")
+    )
+    found = check_all(with_doc("README.md", no_m10), GOOD_FILES, GOOD_YML)
+    assert [f.check for f in found] == ["milestones"] and "1 to 10" in found[0].message
+    wrong_pr = GOOD_README.replace("| M10 | x | #14 |", "| M10 | x | #13 |")
+    found = check_all(with_doc("README.md", wrong_pr), GOOD_FILES, GOOD_YML)
+    assert [f.check for f in found] == ["milestones"] and "#14" in found[0].message
+
+
 # --------------------------------------------------------------------------- pytest wrappers
 
 if pytest is not None:
-    _DOCS = doc_files(file_set(DEFAULT_ROOT))
+    _DOCS = doc_files(file_set(DEFAULT_ROOT)) + (
+        ["databricks.yml"] if (DEFAULT_ROOT / "databricks.yml").exists() else []
+    )
     _FAILURES = run_checks(DEFAULT_ROOT)
 
     @pytest.mark.parametrize("rel", _DOCS, ids=_DOCS)

@@ -33,8 +33,10 @@ missing fixture fails them; the recorded fixture takes the API's place.
 - **`.github/workflows/ci.yml`**: runs on every `push` and `pull_request`,
   cancels an older run of the same branch when a newer one starts, installs
   Python 3.12 with pip caching, then runs `ruff check`, `ruff format --check`
-  and one `pytest -q`. Nothing is conditional: if the fixture file is missing,
-  the ingest tests fail and the run is red.
+  and `pytest -q -m "not spark"` in the `lint-and-unit` job. A second job,
+  `spark`, runs `pytest -q -m spark` for the tests that need a Spark session.
+  Nothing is conditional: if the fixture file is missing, the ingest tests
+  fail and the run is red.
 - **`src/swiss_grid_lakehouse/ingest/entsoe_load.py`**: the ingest, split into
   a pure part and an I/O part.
   - `CH_AREA = "10YCH-SWISSGRIDZ"` is the ENTSO-E code of the Swiss bidding zone.

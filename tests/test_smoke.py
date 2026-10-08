@@ -9,7 +9,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_package_version():
-    assert swiss_grid_lakehouse.__version__ == "0.1.0"
+    assert swiss_grid_lakehouse.__version__ == "1.0.0"
 
 
 def test_no_spark_guard():

@@ -15,6 +15,8 @@ workspace on 2026-10-02, recorded in
 
 Author: Sergio Corredor, data engineer.
 
+Licence: MIT, see [LICENSE](LICENSE).
+
 ## Milestones
 
 Each milestone is one squash-merged pull request (the first two are single commits).
@@ -32,6 +34,7 @@ Run evidence names only runs recorded in this README or under `docs/runs/`.
 | M7 | Four Gold marts in PySpark and Spark SQL with `OPTIMIZE` and time travel | #11 | [Gold marts](docs/walkthrough/gold.md) | not yet run |
 | M8 | A scheduled `ch-load` job and a run ledger (`pipeline_runs`) | #12 | [schedule](docs/walkthrough/schedule.md) | not yet run |
 | M9 | A docs coherence test in CI, this table, walkthroughs that match the code | #13 | [deploy](docs/walkthrough/deploy.md) | CI only |
+| M10 | Release readiness: the daily job parameter, version 1.0.0, the licence, walkthroughs that match the recorded runs | #14 | [deploy](docs/walkthrough/deploy.md) | the v1.0.0 tag runs the deploy workflow after this change is merged; that run is recorded when it has run |
 <!-- milestones:end -->
 
 ## Architecture
@@ -309,9 +312,11 @@ Next:
    `python -m swiss_grid_lakehouse.runs` and in CI. Next: three hourly runs on
    Databricks Free Edition and one hand run on Azure, recorded in `docs/runs/`.
    Steps: [schedule walkthrough](docs/walkthrough/schedule.md).<!-- schedule:end -->
-3. Optional, last: Terraform for an ADLS Gen2 storage target (the `azure` target
-   uses managed tables in a workspace catalog and needs no storage account).
-   Streaming ingest is a possible extension.
+3. Optional, last: Terraform (azurerm, azuread and databricks providers) for what
+   this repository depends on: the resource group, the Databricks workspace and the
+   OIDC federated identity that `deploy.yml` uses, proven by import plus a plan with
+   no changes; not a storage account.
+4. Streaming ingest is a possible extension.
 
 ## Databricks Free Edition run
 
