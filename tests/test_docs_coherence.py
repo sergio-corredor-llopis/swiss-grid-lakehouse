@@ -504,8 +504,7 @@ def indent_of(line: str) -> int:
 
 
 def jobs_with_text(yml_text: str) -> list[tuple[str, list[dict]]]:
-    """Fallback reader for the layouts this repo uses: `jobs:` > job key > `tasks:` > `- task_key:`.
-    """
+    """Fallback reader for this repo's layouts: `jobs:` > job key > `tasks:` > `- task_key:`."""
     lines = yml_text.splitlines()
     out = []
     for i, line in enumerate(lines):
@@ -543,8 +542,10 @@ def jobs_with_text(yml_text: str) -> list[tuple[str, list[dict]]]:
             chunks = []
             for ln in body:
                 m = re.match(r"(\s*)-\s+\{?task_key:", ln)
-                if m and (task_indent is None or len(m.group(1)) == task_indent) and (
-                    task_indent is not None or any(b.strip() == "tasks:" for b in body)
+                if (
+                    m
+                    and (task_indent is None or len(m.group(1)) == task_indent)
+                    and (task_indent is not None or any(b.strip() == "tasks:" for b in body))
                 ):
                     task_indent = len(m.group(1))
                     chunk = [ln]
@@ -596,19 +597,25 @@ def check_silver_sources(
             raw = task["sources"] if task["sources"] is not None else default
             if raw is None:
                 failures.append(
-                    Failure("silver-sources", "databricks.yml", 1,
-                            f"job {job}: task {task['key']} sets no `sources` and the widget "
-                            f"default in {SILVER_REL} cannot be read")  # fmt: skip
+                    Failure(
+                        "silver-sources",
+                        "databricks.yml",
+                        1,
+                        f"job {job}: task {task['key']} sets no `sources` and the widget "
+                        f"default in {SILVER_REL} cannot be read",
+                    )  # fmt: skip
                 )
                 continue
             for source in [x.strip() for x in raw.split(",") if x.strip()]:
-                if not any(
-                    t is not task and source in t["path"] for t in tasks
-                ):
+                if not any(t is not task and source in t["path"] for t in tasks):
                     failures.append(
-                        Failure("silver-sources", "databricks.yml", 1,
-                                f"job {job}: task {task['key']} needs source {source} "
-                                f"but the job has no bronze task for it")  # fmt: skip
+                        Failure(
+                            "silver-sources",
+                            "databricks.yml",
+                            1,
+                            f"job {job}: task {task['key']} needs source {source} "
+                            f"but the job has no bronze task for it",
+                        )  # fmt: skip
                     )
     return failures
 
@@ -788,10 +795,13 @@ TWO_BRONZE_YML = """resources:
             - task_key: b1
           notebook_task: {notebook_path: ./notebooks/silver_ch_load.py}
 """
-ONE_BRONZE_YML = TWO_BRONZE_YML.replace("""        - task_key: b2
+ONE_BRONZE_YML = TWO_BRONZE_YML.replace(
+    """        - task_key: b2
           notebook_task:
             notebook_path: ./notebooks/bronze_swissgrid_energy.py
-""", "")
+""",
+    "",
+)
 PARAM_YML = ONE_BRONZE_YML.replace(
     "{notebook_path: ./notebooks/silver_ch_load.py}",
     "{notebook_path: ./notebooks/silver_ch_load.py, base_parameters: {sources: entsoe}}",
@@ -862,9 +872,7 @@ def test_unit_run_record_with_recorded_wording_passes():
 
 
 def test_unit_missing_release_row_fails():
-    no_m10 = "\n".join(
-        ln for ln in GOOD_README.splitlines() if not ln.startswith("| M10 ")
-    )
+    no_m10 = "\n".join(ln for ln in GOOD_README.splitlines() if not ln.startswith("| M10 "))
     found = check_all(with_doc("README.md", no_m10), GOOD_FILES, GOOD_YML)
     assert [f.check for f in found] == ["milestones"] and "1 to 10" in found[0].message
     wrong_pr = GOOD_README.replace("| M10 | x | #14 |", "| M10 | x | #13 |")
