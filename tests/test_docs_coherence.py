@@ -424,7 +424,9 @@ def check_milestones(docs: dict[str, str], files: set[str]) -> list[Failure]:
             continue
         pr = row[pr_col]
         if name == RELEASE_ROW and re.findall(r"#(\d+)", pr) != [RELEASE_PR]:
-            failures += fail(no, f"{name}: the release row's PR column must be #{RELEASE_PR}: {pr!r}")
+            failures += fail(
+                no, f"{name}: the release row's PR column must be #{RELEASE_PR}: {pr!r}"
+            )
         sha = re.search(r"(?<![0-9A-Za-z])[0-9a-f]{7}(?![0-9A-Za-z])", pr)
         if not (re.search(r"#\d+", pr) or sha):
             failures += fail(no, f"{name}: PR column holds no #<number> or 7-hex commit: {pr!r}")
@@ -502,7 +504,8 @@ def indent_of(line: str) -> int:
 
 
 def jobs_with_text(yml_text: str) -> list[tuple[str, list[dict]]]:
-    """Fallback reader for the layouts this repo uses: `jobs:` > job key > `tasks:` > `- task_key:`."""
+    """Fallback reader for the layouts this repo uses: `jobs:` > job key > `tasks:` > `- task_key:`.
+    """
     lines = yml_text.splitlines()
     out = []
     for i, line in enumerate(lines):
