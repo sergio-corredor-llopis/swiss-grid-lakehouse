@@ -126,8 +126,10 @@ one-time setup.
 4. Push a version tag:
 
    ```sh
-   git tag v0.3.0 && git push origin v0.3.0
+   git tag v<major>.<minor>.<patch> && git push origin v<major>.<minor>.<patch>
    ```
+
+   The tag v0.3.0 already exists, so the next release picks a higher number.
 
 The `Deploy` workflow (`.github/workflows/deploy.yml`) runs on the tag, or by
 hand from the Actions tab. Its `bundle-check` job always runs the offline schema
