@@ -273,7 +273,7 @@ then the daily reconcile, Gold and the run ledger. The run of 2026-10-02 predate
 the Gold and run ledger tasks and ran the first four. The inputs are a recorded slice, the two days 2026-08-30
 and 2026-08-31, which the deploy job copies from `tests/fixtures/` into a Unity
 Catalog Volume first. The job makes no live API call and holds no secret. The
-`deploy-azure` job in `deploy.yml` starts only from a manual workflow run, in the
+`deploy-azure` job in `deploy.yml` starts only from a manual workflow run with the `azure` input set, in the
 environment `azure`, and signs in by OpenID Connect federation with a service
 principal: no token is stored.
 
@@ -288,6 +288,10 @@ and the three reconciliations; a second run the same day inserted no rows.
 <!-- run:end --> Setup, the exact commands, what
 only a workspace can prove and the teardown:
 [Azure walkthrough](docs/walkthrough/azure.md).
+
+The Azure workspace was deleted on 2026-12-05, after the recorded runs, to stop its
+running cost. The target, the job and the workflow stay as the record. To run it
+again, create a workspace and set the `azure` environment variables.
 <!-- azure:end -->
 
 ## Roadmap
@@ -304,18 +308,19 @@ comparison and the daily reconcile on Azure Databricks on 2026-10-02 (recorded i
 
 Next:
 
-1. Run the `gold` task on Databricks Free Edition and on Azure and record both runs.
+1. Run the `gold` task on Databricks Free Edition and record the run.
+   An Azure run would need a new workspace.
 2. <!-- schedule:begin -->Done in code and checked offline, not yet run on a schedule: the
    `ch-load` job has a daily 06:00 (Europe/Zurich) schedule that reads the ENTSO-E
    API, `max_concurrent_runs: 1`, and a last task that writes one row per run to
    the `pipeline_runs` table; the same ledger runs locally with
    `python -m swiss_grid_lakehouse.runs` and in CI. Next: three hourly runs on
-   Databricks Free Edition and one hand run on Azure, recorded in `docs/runs/`.
+   Databricks Free Edition, recorded in `docs/runs/`.
    Steps: [schedule walkthrough](docs/walkthrough/schedule.md).<!-- schedule:end -->
 3. Optional, last: Terraform (azurerm, azuread and databricks providers) for what
-   this repository depends on: the resource group, the Databricks workspace and the
-   OIDC federated identity that `deploy.yml` uses, proven by import plus a plan with
-   no changes; not a storage account.
+   the `azure` target depends on: the resource group, the Databricks workspace and the
+   OIDC federated identity that `deploy.yml` uses. The workspace is deleted, so this
+   would create a new one; not a storage account.
 4. Streaming ingest is a possible extension.
 
 ## Databricks Free Edition run

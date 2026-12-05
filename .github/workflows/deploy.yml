@@ -1,7 +1,7 @@
 name: Deploy
 on:
   push: {tags: ["v*"]}
-  workflow_dispatch: {inputs: {run_job: {type: boolean, default: false}, azure_second_run: {type: boolean, default: false}}}
+  workflow_dispatch: {inputs: {run_job: {type: boolean, default: false}, azure_second_run: {type: boolean, default: false}, azure: {type: boolean, default: false}}}
 permissions: {contents: read}
 concurrency: {group: deploy-dev, cancel-in-progress: false}
 jobs:
@@ -31,7 +31,7 @@ jobs:
       - if: inputs.run_job
         run: databricks bundle run -t dev ch_load | tee -a "$GITHUB_STEP_SUMMARY"
   deploy-azure:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.azure
     runs-on: ubuntu-latest
     environment: azure
     permissions: {contents: read, id-token: write}
