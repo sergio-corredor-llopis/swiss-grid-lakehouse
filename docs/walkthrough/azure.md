@@ -7,6 +7,8 @@ record. The job ran on an Azure Databricks workspace in Switzerland North on
 2026-10-02, once and then a second time against the loaded tables; both runs are
 recorded in [docs/runs/azure_2026-10-02.md](../runs/azure_2026-10-02.md).
 
+The workspace was deleted on 2026-12-05, after these runs, to stop its running cost. To run the job again, create a workspace first.
+
 ## 1. The target and the job
 
 `databricks.yml` holds a second target, `azure`, next to `dev`. The `dev` target
@@ -70,8 +72,8 @@ OpenID Connect federation, so no password and no access token is stored in GitHu
 
 The job is skipped by `scripts/has_azure.sh` when the host or client ID variable is
 empty, so a fork without the environment stays green. The job runs only on a manual
-workflow run (`workflow_dispatch`), never on a tag push. One dispatch input,
-`azure_second_run`, runs the job a second time to record the re-run lines
+workflow run (`workflow_dispatch`), never on a tag push, and only with the dispatch input `azure` set. The input
+`azure_second_run` runs the job a second time to record the re-run lines
 (`skipped 48 rows`, `merged inserted=0`).
 
 ## 4. What is checked offline
@@ -121,7 +123,7 @@ What it does not prove:
 ## 6. Run it and record it
 
 From the Actions tab, run the workflow `Deploy` by hand, choose the branch and set
-`azure_second_run` if the re-run lines are wanted. When it ends, download the
+`azure`, and `azure_second_run` if the re-run lines are wanted. When it ends, download the
 output and render the record:
 
 ```sh
